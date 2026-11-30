@@ -1,1 +1,3 @@
 .\.venv\Scripts\python.exe app.py
+
+.\.venv\Scripts\python.exe import_history_excel.py
