@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Traffic.cv scraper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --canvas: #edf0f5;
+    --surface: #ffffff;
+    --ink: #16213a;
+    --muted: #5b667d;
+    --line: #d6dce8;
+    --accent: #2b4eff;
+    --accent-ink: #ffffff;
+    --ok: #16794f;
+    --bad: #b8362b;
+    --run: #a85f00;
+    --pend: #8590a6;
+    --log-bg: #131a2c;
+    --log-ink: #cfd8ee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --canvas: #0f1524;
+      --surface: #172036;
+      --ink: #e7ecf8;
+      --muted: #9aa6bf;
+      --line: #2a3552;
+      --accent: #6f8bff;
+      --accent-ink: #0f1524;
+      --ok: #4cc38a;
+      --bad: #ff7b6e;
+      --run: #f2b552;
+      --pend: #7a86a0;
+      --log-bg: #0a0f1c;
+      --log-ink: #b9c4de;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .page { max-width: 1180px; margin: 0 auto; padding: 32px 20px 56px; }
+  header h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+
+  .layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; margin-top: 28px; align-items: start; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+  .side { display: grid; gap: 20px; position: sticky; top: 20px; }
+  @media (max-width: 860px) { .side { position: static; } }
+
+  h2 { font-size: 15px; font-weight: 800; margin: 0 0 12px; }
+
+  /* Import */
+  .drop {
+    display: block; border: 1.5px dashed var(--line); border-radius: 8px;
+    padding: 22px 16px; text-align: center; cursor: pointer; color: var(--muted);
+    transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .drop strong { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+  .drop small { font-size: 13px; }
+  .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .file-info { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+  .file-info b { color: var(--ink); font-weight: 600; }
+
+  /* Options */
+  .opt { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 12px; }
+  .opt input[type=checkbox] { margin-top: 4px; accent-color: var(--accent); width: 16px; height: 16px; }
+  .opt span small { display: block; color: var(--muted); font-size: 13px; }
+  .field { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; }
+  .field input {
+    width: 80px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--canvas); color: var(--ink); font: inherit;
+  }
+
+  .btn {
+    width: 100%; padding: 11px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .btn + .btn { margin-top: 10px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn:hover:not(:disabled) { filter: brightness(1.06); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn:focus-visible, .drop:focus-within, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .msg { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+  .msg.error { color: var(--bad); font-weight: 600; }
+
+  /* Progress */
+  .stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 16px; }
+  .stat b { display: block; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stat.ok b { color: var(--ok); }
+  .stat.bad b { color: var(--bad); }
+
+  .strip { display: flex; gap: 2px; height: 16px; margin-bottom: 8px; }
+  .strip { overflow: hidden; }
+  .strip i { flex: 1 1 0; border-radius: 2px; background: var(--pend); opacity: .35; min-width: 0; }
+  .strip i.mixed { background: var(--ok); opacity: .5; }
+  .strip i.completed { background: var(--ok); opacity: 1; }
+  .strip i.failed { background: var(--bad); opacity: 1; }
+  .strip i.running { background: var(--run); opacity: 1; animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .strip i.running { animation: none; } }
+  .progress-text { color: var(--muted); font-size: 14px; min-height: 21px; margin: 0; }
+
+  /* Table */
+  .table-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .table-head h2 { margin: 0; }
+  select {
+    padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--canvas); color: var(--ink); font: inherit; font-size: 14px;
+  }
+  .table-wrap { max-height: 380px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+  th { position: sticky; top: 0; background: var(--surface); font-size: 13px; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { color: var(--muted); width: 56px; }
+  .badge { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .badge.completed { color: var(--ok); }
+  .badge.failed { color: var(--bad); }
+  .badge.running { color: var(--run); }
+  .badge.pending { color: var(--pend); }
+  .empty { padding: 36px 16px; text-align: center; color: var(--muted); }
+
+  /* Log */
+  .log {
+    background: var(--log-bg); color: var(--log-ink); border-radius: 8px; padding: 14px 16px;
+    height: 220px; overflow: auto; margin: 0; white-space: pre-wrap; word-break: break-word;
+    font: 13px/1.55 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  }
+
+  .banner {
+    margin: 12px 0 0; padding: 10px 14px; border-radius: 8px; font-weight: 600;
+    border: 1px solid var(--run); color: var(--run);
+    background: color-mix(in srgb, var(--run) 10%, transparent);
+  }
+  .search {
+    flex: 1; min-width: 0; max-width: 280px; padding: 7px 10px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--canvas); color: var(--ink); font: inherit; font-size: 14px;
+  }
+  .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn.small { width: auto; padding: 7px 12px; font-size: 14px; margin: 0; }
+  .btn.small + .btn.small { margin-top: 0; }
+  td a { color: var(--accent); font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+
+  .main { display: grid; gap: 20px; min-width: 0; }
+  .side { min-width: 0; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <h1>Traffic.cv scraper</h1>
+    <p>Import a list of domains, scrape their traffic reports, and download the results as Excel.</p>
+  </header>
+
+  <div class="layout">
+
+    <aside class="side">
+
+      <section class="panel" aria-labelledby="import-h">
+        <h2 id="import-h">1. Import domains</h2>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".xlsx,.xls">
+          <strong>Choose an Excel file</strong>
+          <small>or drop it here. It needs a Domain, Website, or Company Domain column.</small>
+        </label>
+        <p class="file-info" id="fileInfo">No file imported yet.</p>
+        <p class="msg" id="msg" role="alert"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="run-h">
+        <h2 id="run-h">2. Scrape</h2>
+        <label class="opt">
+          <input type="checkbox" id="showBrowser" {% if not headless_default %}checked{% endif %}>
+          <span>Show the browser window<small>Useful when a site blocks the scraper or shows a captcha.</small></span>
+        </label>
+        <label class="opt">
+          <input type="checkbox" id="force">
+          <span>Re-scrape completed domains<small>Off by default, so finished domains are skipped.</small></span>
+        </label>
+        <label class="field">
+          <span>Average seconds between domains<small style="display:block;color:var(--muted);font-size:13px">Randomized, with a longer break every few domains.</small></span>
+          <input type="number" id="delay" min="0" step="1" value="8">
+        </label>
+        <button class="btn primary" id="startBtn" disabled>Start scraping</button>
+        <button class="btn" id="stopBtn" hidden>Stop after current domain</button>
+      </section>
+
+      <section class="panel" aria-labelledby="dl-h">
+        <h2 id="dl-h">3. Download results</h2>
+        <button class="btn" id="downloadBtn">Download Excel</button>
+        <p class="msg" id="dlMsg" role="alert"></p>
+      </section>
+
+    </aside>
+
+    <main class="main">
+
+      <section class="panel" aria-labelledby="prog-h">
+        <h2 id="prog-h">Progress</h2>
+        <div class="stats">
+          <div class="stat"><b id="sTotal">0</b><span>Domains</span></div>
+          <div class="stat ok"><b id="sDone">0</b><span>Completed</span></div>
+          <div class="stat bad"><b id="sFailed">0</b><span>Failed</span></div>
+          <div class="stat"><b id="sPending">0</b><span>Waiting</span></div>
+        </div>
+        <div class="strip" id="strip" aria-hidden="true"></div>
+        <p class="progress-text" id="progressText"></p>
+        <p class="banner" id="captchaBanner" role="alert" hidden></p>
+      </section>
+
+      <section class="panel" aria-labelledby="dom-h">
+        <div class="table-head">
+          <h2 id="dom-h">Domains</h2>
+          <select id="filter" aria-label="Filter domains by status">
+            <option value="all">All</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="pending">Waiting</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Domain</th><th>Status</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div class="empty" id="empty">No domains yet. Import an Excel file to see them here.</div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="hist-h">
+        <div class="table-head">
+          <h2 id="hist-h">History</h2>
+          <div class="tools">
+            <input class="search" id="historySearch" type="search" placeholder="Search domain" aria-label="Search history by domain">
+            <button class="btn small" id="historyRefresh">Refresh</button>
+            <button class="btn small" id="historyDownload">Download Excel</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Scraped at (UTC)</th><th>Domain</th><th>Report month</th><th>Global rank</th><th>Total visits</th><th>Bounce rate</th><th>Raw</th></tr></thead>
+            <tbody id="historyRows"></tbody>
+          </table>
+          <div class="empty" id="historyEmpty" hidden>No stored history yet.</div>
+        </div>
+        <p class="hint" id="historyCount"></p>
+        <p class="msg" id="historyMsg" role="alert"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="log-h">
+        <h2 id="log-h">Activity</h2>
+        <pre class="log" id="log" aria-live="off"></pre>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const LABELS = { completed: "Completed", failed: "Failed", running: "Scraping", pending: "Waiting" };
+const MAX_BARS = 150; // long lists are grouped so the strip always fits
+
+let state = null;
+let lastKey = "";
+let lastLog = "";
+let wasRunning = false;
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function setMsg(el, text, isError) {
+  el.textContent = text || "";
+  el.classList.toggle("error", !!isError);
+}
+
+/* ---------- Upload ---------- */
+async function upload(file) {
+  if (!file) return;
+  setMsg($("#msg"), "Importing " + file.name + "...");
+  const form = new FormData();
+  form.append("file", file);
+  try {
+    const data = await api("/api/upload", { method: "POST", body: form });
+    setMsg($("#msg"), data.count + " domains imported.");
+    await refresh();
+  } catch (e) {
+    setMsg($("#msg"), e.message, true);
+  }
+  $("#file").value = "";
+}
+
+$("#file").addEventListener("change", (e) => upload(e.target.files[0]));
+
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((ev) =>
+  drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) =>
+  drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => upload(e.dataTransfer.files[0]));
+
+/* ---------- Start / stop / download ---------- */
+$("#startBtn").addEventListener("click", async () => {
+  setMsg($("#msg"), "");
+  try {
+    await api("/api/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        headless: !$("#showBrowser").checked,
+        force: $("#force").checked,
+        delay: Number($("#delay").value || 0),
+      }),
+    });
+    await refresh();
+  } catch (e) {
+    setMsg($("#msg"), e.message, true);
+  }
+});
+
+$("#stopBtn").addEventListener("click", async () => {
+  await api("/api/stop", { method: "POST" });
+  await refresh();
+});
+
+$("#downloadBtn").addEventListener("click", async () => {
+  const msg = $("#dlMsg");
+  setMsg(msg, "Preparing the Excel file...");
+  try {
+    const res = await fetch("/api/download");
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || "Download failed.");
+    }
+    const blob = await res.blob();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "Traffic_CV_Reports.xlsx";
+    link.click();
+    URL.revokeObjectURL(link.href);
+    setMsg(msg, "Downloaded.");
+  } catch (e) {
+    setMsg(msg, e.message, true);
+  }
+});
+
+$("#filter").addEventListener("change", () => { lastKey = ""; if (state) render(state); });
+
+/* ---------- Rendering ---------- */
+function render(s) {
+  state = s;
+
+  // Refresh history when a run finishes.
+  if (wasRunning && !s.running) loadHistory();
+  wasRunning = s.running;
+
+  const banner = $("#captchaBanner");
+  banner.hidden = !s.captcha;
+  if (s.captcha) {
+    banner.textContent = "Captcha detected for " + s.captcha_domain +
+      ". Solve it in the browser window and the scrape will continue by itself.";
+  }
+  const items = s.items;
+  const count = (st) => items.filter((i) => i.status === st).length;
+  const completed = count("completed");
+  const failed = count("failed");
+
+  $("#sTotal").textContent = items.length;
+  $("#sDone").textContent = completed;
+  $("#sFailed").textContent = failed;
+  $("#sPending").textContent = items.length - completed - failed;
+
+  $("#fileInfo").innerHTML = "";
+  if (s.filename) {
+    const b = document.createElement("b");
+    b.textContent = s.filename;
+    $("#fileInfo").append(b, " (" + items.length + " domains)");
+  } else {
+    $("#fileInfo").textContent = "No file imported yet.";
+  }
+
+  $("#startBtn").disabled = s.running || items.length === 0;
+  $("#startBtn").textContent = s.running ? "Scraping..." : "Start scraping";
+  $("#stopBtn").hidden = !s.running;
+  $("#stopBtn").disabled = s.stopping;
+  $("#stopBtn").textContent = s.stopping ? "Stopping..." : "Stop after current domain";
+  $("#file").disabled = s.running;
+
+  if (s.running) {
+    $("#progressText").textContent = "Scraping " + Math.min(s.done + 1, s.total) + " of " + s.total + ".";
+  } else {
+    $("#progressText").textContent = s.message || "";
+  }
+
+  // Strip + table are rebuilt only when something changed.
+  const filter = $("#filter").value;
+  const key = filter + JSON.stringify(items);
+  if (key !== lastKey) {
+    lastKey = key;
+
+    const strip = $("#strip");
+    strip.innerHTML = "";
+    const groupSize = Math.max(1, Math.ceil(items.length / MAX_BARS));
+    for (let start = 0; start < items.length; start += groupSize) {
+      const group = items.slice(start, start + groupSize);
+      const done = group.filter((i) => i.status === "completed").length;
+      let cls = "pending";
+      if (group.some((i) => i.status === "running")) cls = "running";
+      else if (group.some((i) => i.status === "failed")) cls = "failed";
+      else if (done === group.length) cls = "completed";
+      else if (done > 0) cls = "mixed";
+      const bar = document.createElement("i");
+      bar.className = cls;
+      bar.title = group.length === 1
+        ? group[0].domain + ": " + LABELS[group[0].status]
+        : "Domains " + (start + 1) + " to " + (start + group.length) + ": " + done + " of " + group.length + " completed";
+      strip.appendChild(bar);
+    }
+
+    const rows = $("#rows");
+    rows.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    items.forEach((i, idx) => {
+      if (filter !== "all" && i.status !== filter) return;
+      const tr = document.createElement("tr");
+      const n = document.createElement("td");
+      n.className = "num";
+      n.textContent = idx + 1;
+      const d = document.createElement("td");
+      d.textContent = i.domain;
+      const st = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = "badge " + i.status;
+      badge.textContent = LABELS[i.status];
+      st.appendChild(badge);
+      tr.append(n, d, st);
+      frag.appendChild(tr);
+    });
+    rows.appendChild(frag);
+    $("#empty").hidden = rows.children.length > 0;
+    $("#empty").textContent = items.length
+      ? "No domains match this filter."
+      : "No domains yet. Import an Excel file to see them here.";
+  }
+
+  const logText = s.log.join("\n");
+  if (logText !== lastLog) {
+    lastLog = logText;
+    const log = $("#log");
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.textContent = logText;
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+}
+
+async function refresh() {
+  try { render(await api("/api/status")); } catch (e) { /* server restarting */ }
+}
+
+/* ---------- History ---------- */
+let historyTimer = null;
+
+async function loadHistory() {
+  const q = $("#historySearch").value.trim();
+  try {
+    const data = await api("/api/history?domain=" + encodeURIComponent(q));
+    const rows = $("#historyRows");
+    rows.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    data.rows.forEach((r) => {
+      const tr = document.createElement("tr");
+      [r.scraped_at, r.domain, r.report_month, r.global_rank, r.total_visits, r.bounce_rate].forEach((v) => {
+        const td = document.createElement("td");
+        td.textContent = v || "-";
+        tr.appendChild(td);
+      });
+      const td = document.createElement("td");
+      const a = document.createElement("a");
+      a.href = "/api/history/" + r.id + "/json";
+      a.textContent = "JSON";
+      td.appendChild(a);
+      tr.appendChild(td);
+      frag.appendChild(tr);
+    });
+    rows.appendChild(frag);
+    $("#historyEmpty").hidden = data.rows.length > 0;
+    $("#historyCount").textContent = data.count + (data.count === 1 ? " snapshot" : " snapshots") +
+      (data.limited ? ". Showing the newest 500; the Excel download has all of them." : ".");
+  } catch (e) {
+    $("#historyCount").textContent = e.message;
+  }
+}
+
+$("#historySearch").addEventListener("input", () => {
+  clearTimeout(historyTimer);
+  historyTimer = setTimeout(loadHistory, 300);
+});
+$("#historyRefresh").addEventListener("click", loadHistory);
+
+$("#historyDownload").addEventListener("click", async () => {
+  const msg = $("#historyMsg");
+  const q = $("#historySearch").value.trim();
+  setMsg(msg, "Preparing the history file...");
+  try {
+    const res = await fetch("/api/history/download?domain=" + encodeURIComponent(q));
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || "Download failed.");
+    }
+    const blob = await res.blob();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = q ? "Traffic_CV_History_" + q + ".xlsx" : "Traffic_CV_History.xlsx";
+    link.click();
+    URL.revokeObjectURL(link.href);
+    setMsg(msg, "Downloaded.");
+  } catch (e) {
+    setMsg(msg, e.message, true);
+  }
+});
+
+loadHistory();
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

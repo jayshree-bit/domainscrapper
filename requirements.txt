@@ -1,0 +1,7 @@
+
+playwright==1.55.0
+pandas
+openpyxl
+pymongo
+python-dotenv
+beautifulsoup4
